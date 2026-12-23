@@ -1,0 +1,17 @@
+# Secrets (NEVER commit .env to GitHub!)
+.env
+
+# Python cache & virtual environments
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+
+# Local SQLite database and exported CSVs
+railway.db
+exports/
+*.csv
+
+# Editor files
+.vscode/
+.idea/
