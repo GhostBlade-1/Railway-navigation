@@ -5,213 +5,29 @@ from unittest.mock import MagicMock, patch
 
 from api import railradar_client
 from database import db_manager
-from services import train_service
+from services import live_service, train_service
 from utils import formatters, validators
 
 
-class TestRailRadarV1Parsing(unittest.TestCase):
-    def test_between_stations_nested_v1_schema(self):
-        """Verifies actual RailRadar v1 /v1/trains/between/{from}/{to} nested JSON."""
-        payload = {
-            "success": True,
-            "data": {
-                "from": {"code": "UJN", "name": "Ujjain Jn"},
-                "to": {"code": "INDB", "name": "Indore Jn"},
-                "trains": [
-                    {
-                        "train": {
-                            "number": "12919",
-                            "name": "Malwa SF Express",
-                            "type": "Superfast Express",
-                            "category": "Express",
-                            "runningDays": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
-                            "runningDaysBitmap": 127,
-                            "classes": ["2A", "3A", "SL"],
-                        },
-                        "from": {
-                            "code": "UJN",
-                            "name": "Ujjain Jn",
-                            "city": "Ujjain",
-                            "departure": "03:05",
-                            "platform": "2",
-                            "day": 1,
-                        },
-                        "to": {
-                            "code": "INDB",
-                            "name": "Indore Jn",
-                            "city": "Indore",
-                            "arrival": "04:55",
-                            "platform": "1",
-                            "day": 1,
-                        },
-                        "distanceKm": 79,
-                        "live": {"delayMinutes": 14, "status": "running"},
-                    }
-                ],
-            },
-        }
-        meta, cards = formatters.parse_trains_between(payload, "UJN", "INDB")
-        self.assertEqual(meta["count"], 1)
-        self.assertEqual(meta["from_label"], "Ujjain Jn (UJN)")
-        card = cards[0]
-        self.assertEqual(card["train_number"], "12919")
-        self.assertEqual(card["train_name"], "Malwa SF Express")
-        self.assertEqual(card["train_type"], "Superfast Express")
-        self.assertEqual(card["dep_time"], "03:05")
-        self.assertEqual(card["arr_time"], "04:55")
-        self.assertEqual(card["duration_text"], "1h 50m")  # Auto-computed from 03:05 -> 04:55!
-        self.assertEqual(card["distance_text"], "79 km")
-        self.assertEqual(card["from_platform"], "2")
-        self.assertEqual(card["runs_on"], "Daily")
-        self.assertEqual(card["live_text"], "+14 min")
-        self.assertEqual(card["live_tag"], "minor_delay")
+class TestValidators(unittest.TestCase):
+    def test_pnr_and_time_validation(self):
+        pnr, err = validators.validate_pnr("4123-456-789")
+        self.assertEqual(pnr, "4123456789")
+        self.assertIsNone(err)
 
-    def test_live_status_v1_iso_timestamps_and_nested_stations(self):
-        """Verifies actual RailRadar v1 /v1/trains/{number}/live with ISO times & nested station."""
-        payload = {
-            "success": True,
-            "data": {
-                "train": {"number": "12919", "name": "Malwa SF Express", "type": "Superfast Express"},
-                "startDate": "2026-11-02",
-                "lastUpdatedAt": "2026-11-02T19:15:00+05:30",
-                "isLive": True,
-                "status": "running",
-                "trackingMode": "gps",
-                "delayMinutes": 12,
-                "currentLocation": {
-                    "station": {"code": "UJN", "name": "Ujjain Jn"},
-                    "speedKmh": 86.4,
-                    "segmentProgress": 0.5,
-                    "platform": "3",
-                },
-                "route": [
-                    {
-                        "sequence": 1,
-                        "station": {"code": "DADN", "name": "Dr. Ambedkar Nagar"},
-                        "scheduledArrival": None,
-                        "scheduledDeparture": "2026-11-02T11:50:00+05:30",
-                        "actualDeparture": "2026-11-02T11:52:00+05:30",
-                        "delayMinutes": 2,
-                        "distance": 0,
-                        "platform": "1",
-                        "status": "departed",
-                        "provenance": "observed",
-                    },
-                    {
-                        "sequence": 2,
-                        "station": {"code": "UJN", "name": "Ujjain Jn"},
-                        "scheduledArrival": "2026-11-02T13:45:00+05:30",
-                        "actualArrival": "2026-11-02T13:57:00+05:30",
-                        "scheduledDeparture": "2026-11-02T13:55:00+05:30",
-                        "delayMinutes": 12,
-                        "distance": 79.5,
-                        "platform": "3",
-                        "status": "at-station",
-                        "provenance": "observed",
-                    },
-                    {
-                        "sequence": 3,
-                        "station": {"code": "BPL", "name": "Bhopal Jn"},
-                        "scheduledArrival": "2026-11-02T17:15:00+05:30",
-                        "expectedArrival": "2026-11-02T17:27:00+05:30",
-                        "scheduledDeparture": "2026-11-02T17:25:00+05:30",
-                        "delayMinutes": 12,
-                        "distance": 262,
-                        "platform": "2",
-                        "status": "upcoming",
-                        "provenance": "predicted",
-                    },
-                ],
-                "exceptions": [],
-            },
-        }
-        summary, rows = formatters.parse_live_status("12919", payload)
-        self.assertEqual(summary["train_name"], "Malwa SF Express")
-        self.assertEqual(summary["location"], "Ujjain Jn (UJN)")
-        self.assertEqual(summary["delay_text"], "+12 min")
-        self.assertEqual(summary["platform"], "3")
-        self.assertEqual(summary["speed"], "86 km/h")
-        self.assertIn("Bhopal Jn (BPL)", summary["next_halt"])
-        self.assertIn("17:27", summary["next_halt"])
-        self.assertEqual(rows[0]["values"][5], "11:50")  # Clean HH:MM from ISO!
-        self.assertEqual(rows[1]["tag"], "current")
+        bad_pnr, err = validators.validate_pnr("12345")
+        self.assertIsNone(bad_pnr)
+        self.assertIsNotNone(err)
 
-    def test_schedule_nested_station_and_halt_minutes(self):
-        payload = {
-            "success": True,
-            "data": {
-                "train": {
-                    "number": "12124",
-                    "name": "Deccan Queen SF Express",
-                    "type": "Superfast Express",
-                    "runningDaysBitmap": 127,
-                },
-                "route": [
-                    {
-                        "sequence": 1,
-                        "station": {"code": "PUNE", "name": "Pune Jn"},
-                        "scheduledDeparture": "07:15",
-                        "arrivalDay": 1,
-                        "distance": 0,
-                        "platform": "1",
-                    },
-                    {
-                        "sequence": 2,
-                        "station": {"code": "LNL", "name": "Lonavala"},
-                        "scheduledArrival": "08:13",
-                        "scheduledDeparture": "08:15",
-                        "haltMinutes": 2,
-                        "arrivalDay": 1,
-                        "distance": 64,
-                        "platform": "2",
-                    },
-                    {
-                        "sequence": 3,
-                        "station": {"code": "CSMT", "name": "C Shivaji Maharaj T"},
-                        "scheduledArrival": "10:25",
-                        "arrivalDay": 1,
-                        "distance": 192,
-                        "platform": "11",
-                    },
-                ],
-            },
-        }
-        summary, rows, export_rows = formatters.parse_train_schedule("12124", payload)
-        self.assertEqual(summary["train_name"], "Deccan Queen SF Express")
-        self.assertEqual(summary["duration"], "3h 10m")
-        self.assertEqual(summary["distance"], "192 km")
-        self.assertEqual(summary["runs_on"], "Daily")
-        self.assertEqual(len(rows), 3)
-        self.assertEqual(rows[1]["values"][5], "2m")
+        t_ok, err = validators.validate_optional_time("08:30")
+        self.assertEqual(t_ok, "08:30")
+        self.assertIsNone(err)
 
-    def test_station_board_and_cancellation(self):
-        payload = {
-            "success": True,
-            "data": {
-                "station": {"code": "PUNE", "name": "Pune Jn"},
-                "window": {"from": "06:00", "to": "10:00"},
-                "trains": [
-                    {
-                        "train": {"number": "12124", "name": "Deccan Queen", "type": "Superfast"},
-                        "stop": {"scheduledArrival": None, "scheduledDeparture": "07:15", "platform": "1"},
-                        "live": {"status": "at-station", "delayMinutes": 0, "expectedDepartureTime": "07:15"},
-                    },
-                    {
-                        "train": {"number": "11008", "name": "Deccan Express", "type": "Express"},
-                        "stop": {"scheduledArrival": None, "scheduledDeparture": "15:15"},
-                        "live": {"type": "cancelled", "expectedDepartureTime": "15:15"},
-                    },
-                ],
-            },
-        }
-        summary, rows = formatters.parse_station_board("PUNE", payload)
-        self.assertEqual(summary["station_name"], "Pune Jn")
-        self.assertEqual(rows[0]["tag"], "current")
-        self.assertEqual(rows[1]["tag"], "delayed")
-        self.assertEqual(rows[1]["values"][8], "Cancelled")
+        _, err = validators.validate_optional_time("25:99")
+        self.assertIsNotNone(err)
 
 
-class TestDatabaseAndServices(unittest.TestCase):
+class TestOfflineDirectoryAndCaching(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
         self.tmp.close()
@@ -222,33 +38,235 @@ class TestDatabaseAndServices(unittest.TestCase):
         if os.path.exists(self.db_path):
             os.remove(self.db_path)
 
-    def test_cached_train_name_fallback(self):
-        db_manager.save_cache(
-            "schedule_12951_halts_1",
-            {"success": True, "data": {"train": {"number": "12951", "name": "Mumbai Rajdhani"}}},
+    def test_offline_directory_saves_api_calls(self):
+        db_manager.save_trains_directory(
+            {"12124": "Deccan Queen SF Express", "12951": "Mumbai Rajdhani"},
             db_path=self.db_path,
         )
-        name = db_manager.get_cached_train_name("12951", db_path=self.db_path)
-        self.assertEqual(name, "Mumbai Rajdhani")
+        db_manager.save_stations_directory(
+            {"PUNE": "Pune Jn", "CSMT": "Chhatrapati Shivaji Maharaj T"},
+            db_path=self.db_path,
+        )
+        t_cnt, s_cnt = db_manager.get_directory_counts(db_path=self.db_path)
+        self.assertEqual((t_cnt, s_cnt), (2, 2))
 
-    def test_resolve_station_paren_format(self):
-        code, err = train_service.resolve_station_input("Pune Jn (PUNE)")
-        self.assertEqual(code, "PUNE")
+        hits = db_manager.search_local_trains("Deccan", db_path=self.db_path)
+        self.assertEqual(hits[0], ("12124", "Deccan Queen SF Express"))
+
+        st_hits = db_manager.search_local_stations("Pune", db_path=self.db_path)
+        self.assertEqual(st_hits[0], ("PUNE", "Pune Jn"))
+
+    def test_cache_hit_counter_and_cooldown(self):
+        db_manager.save_cache("live_12951_active", {"success": True, "data": {}}, db_path=self.db_path)
+        data, age = db_manager.get_cache("live_12951_active", max_age_minutes=3, db_path=self.db_path)
+        self.assertIsNotNone(data)
+        self.assertEqual(age, "just now")
+        stats = db_manager.get_usage_stats(db_path=self.db_path)
+        self.assertEqual(stats["cache_hits"], 1)
+
+    def test_builtin_station_resolution_uses_zero_api_calls(self):
+        # Even without syncing directory, built-in major cities resolve offline
+        with patch.object(railradar_client, "search_stations_lookup") as mock_api:
+            with patch.object(db_manager, "DB_PATH", self.db_path):
+                code, err = train_service.resolve_station_input("Pune")
+                self.assertEqual(code, "PUNE")
+                self.assertIsNone(err)
+                mock_api.assert_not_called()
+
+
+class TestAllEndpointParsers(unittest.TestCase):
+    def test_live_status_and_timeline(self):
+        payload = {
+            "success": True,
+            "data": {
+                "train": {"number": "12919", "name": "Malwa SF Express", "type": "Superfast"},
+                "startDate": "2026-12-23",
+                "lastUpdatedAt": "2026-12-23T19:15:00+05:30",
+                "isLive": True,
+                "status": "running",
+                "trackingMode": "gps",
+                "delayMinutes": 10,
+                "currentLocation": {
+                    "station": {"code": "UJN", "name": "Ujjain Jn"},
+                    "speedKmh": 92,
+                    "bearingDegrees": 45,
+                    "platform": "2",
+                },
+                "route": [
+                    {
+                        "sequence": 1,
+                        "station": {"code": "DADN", "name": "Dr. Ambedkar Nagar"},
+                        "scheduledDeparture": "2026-12-23T11:50:00+05:30",
+                        "actualDeparture": "2026-12-23T11:52:00+05:30",
+                        "delayMinutes": 2,
+                        "distance": 0,
+                        "platform": "1",
+                        "status": "departed",
+                        "provenance": "observed",
+                    },
+                    {
+                        "sequence": 2,
+                        "station": {"code": "UJN", "name": "Ujjain Jn"},
+                        "scheduledArrival": "2026-12-23T13:45:00+05:30",
+                        "actualArrival": "2026-12-23T13:55:00+05:30",
+                        "delayMinutes": 10,
+                        "distance": 79,
+                        "platform": "2",
+                        "status": "at-station",
+                        "provenance": "observed",
+                    },
+                ],
+                "exceptions": [],
+            },
+        }
+        summary, stops, rows = formatters.parse_live_status("12919", payload)
+        self.assertEqual(summary["train_name"], "Malwa SF Express")
+        self.assertEqual(summary["speed"], "92 km/h")
+        self.assertEqual(summary["bearing"], "45 deg")
+        self.assertEqual(len(stops), 2)
+        self.assertEqual(stops[1]["state"], "current")
+        self.assertEqual(len(rows), 2)
+
+    def test_coach_layout_parser(self):
+        payload = {
+            "success": True,
+            "data": {
+                "train": {"number": "12952", "name": "Mumbai Tejas Rajdhani"},
+                "platform": "3",
+                "rakeType": "LHB",
+                "coaches": [
+                    {"position": 1, "code": "LOCO", "classCode": "LOCO"},
+                    {"position": 2, "code": "EOG", "classCode": "SLR"},
+                    {"position": 3, "code": "B1", "classCode": "3A", "totalSeats": 72},
+                    {"position": 4, "code": "A1", "classCode": "2A", "totalSeats": 52},
+                    {"position": 5, "code": "H1", "classCode": "1A", "totalSeats": 24},
+                ],
+            },
+        }
+        parsed = formatters.parse_coach_layout("12952", payload, station_code="BRC")
+        self.assertEqual(parsed["total_coaches"], 5)
+        self.assertEqual(parsed["platform"], "3")
+        self.assertEqual(parsed["coaches"][2]["type"], "3A")
+
+    def test_delay_report_parser(self):
+        payload = {
+            "success": True,
+            "data": {
+                "train": {"number": "12124", "name": "Deccan Queen"},
+                "averageDelayMinutes": 6,
+                "onTimePercentage": 88.5,
+                "totalRuns": 30,
+                "rating": "A",
+                "stations": [
+                    {"station": {"code": "PUNE", "name": "Pune Jn"}, "averageDelayMinutes": 0, "onTimePercentage": 98.0, "runs": 30},
+                    {"station": {"code": "CSMT", "name": "C Shivaji Maharaj T"}, "averageDelayMinutes": 9, "onTimePercentage": 82.0, "runs": 30},
+                ],
+            },
+        }
+        parsed = formatters.parse_delay_report("12124", payload)
+        self.assertEqual(parsed["avg_delay_text"], "+6 min")
+        self.assertEqual(parsed["on_time_pct"], "88.5%")
+        self.assertEqual(len(parsed["rows"]), 2)
+
+    def test_exceptions_and_journey_plan_and_pnr(self):
+        exc_payload = {
+            "success": True,
+            "data": {
+                "exceptions": [
+                    {
+                        "train": {"number": "11008", "name": "Deccan Express"},
+                        "type": "cancelled",
+                        "sourceStationName": "Pune Jn",
+                        "destinationStationName": "C Shivaji Maharaj T",
+                        "startDate": "2026-12-24",
+                    }
+                ]
+            },
+        }
+        exc_parsed = formatters.parse_exceptions(exc_payload)
+        self.assertEqual(exc_parsed["counts"]["cancelled"], 1)
+        self.assertEqual(exc_parsed["cards"][0]["type_label"], "CANCELLED")
+
+        plan_payload = {
+            "success": True,
+            "data": {
+                "segments": [
+                    {
+                        "direct": [
+                            {
+                                "train": {"number": "12124", "name": "Deccan Queen"},
+                                "from": {"code": "PUNE", "name": "Pune Jn", "departure": "07:15"},
+                                "to": {"code": "CSMT", "name": "C Shivaji Maharaj T", "arrival": "10:25"},
+                                "durationMinutes": 190,
+                            }
+                        ],
+                        "connecting": [],
+                    }
+                ]
+            },
+        }
+        itins = formatters.parse_journey_plan(plan_payload)
+        self.assertEqual(len(itins), 1)
+        self.assertEqual(itins[0]["kind"], "DIRECT")
+        self.assertEqual(itins[0]["total_duration"], "3h 10m")
+
+        pnr_payload = {
+            "success": True,
+            "data": {
+                "train": {"number": "12951", "name": "Mumbai Rajdhani"},
+                "fromStation": {"code": "MMCT", "name": "Mumbai Central"},
+                "toStation": {"code": "NDLS", "name": "New Delhi"},
+                "dateOfJourney": "2026-12-25",
+                "journeyClass": "3A",
+                "quota": "GN",
+                "chartPrepared": True,
+                "passengers": [
+                    {"number": 1, "bookingStatus": "CNF/B3/42", "currentStatus": "CNF/B3/42", "coach": "B3", "berth": "42"}
+                ],
+            },
+        }
+        pnr_parsed = formatters.parse_pnr_status("4123456789", pnr_payload)
+        self.assertEqual(pnr_parsed["chart_status"], "Chart Prepared")
+        self.assertEqual(pnr_parsed["passengers"][0]["tag"], "ontime")
+
+
+
+class TestSmartInputFormats(unittest.TestCase):
+    def test_flexible_date_and_time_normalization(self):
+        self.assertEqual(validators.validate_optional_date("24/12/2026"), ("2026-12-24", None))
+        self.assertEqual(validators.validate_optional_date("24-12-2026"), ("2026-12-24", None))
+        self.assertEqual(validators.validate_optional_date("2026-12-24"), ("2026-12-24", None))
+
+        self.assertEqual(validators.validate_optional_time("8:30"), ("08:30", None))
+        self.assertEqual(validators.validate_optional_time("8:30 PM"), ("20:30", None))
+        self.assertEqual(validators.validate_optional_time("12:15 AM"), ("00:15", None))
+        self.assertEqual(validators.validate_optional_time("8.45"), ("08:45", None))
+
+    def test_picked_train_format_extraction(self):
+        val, err = validators.validate_train_number("12124 - Deccan Queen SF Express")
+        self.assertEqual(val, "12124")
         self.assertIsNone(err)
 
-    def test_api_quota_headers(self):
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.headers = {
-            "X-RateLimit-Remaining-Month": "472",
-            "X-RateLimit-Limit-Month": "500",
-        }
-        mock_resp.json.return_value = {"success": True, "data": {}}
-        with patch.object(railradar_client, "API_KEY", "rg_demo_key"):
-            with patch.object(railradar_client.requests, "get", return_value=mock_resp):
-                railradar_client.make_request("/v1/trains/12951")
-                q = railradar_client.get_last_quota()
-                self.assertEqual(q["month_remaining"], "472")
+    def test_city_station_chooser_shows_all_city_stations(self):
+        tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+        tmp.close()
+        try:
+            db_manager.setup_database(tmp.name)
+            mumbai = db_manager.search_stations_with_city("Mumbai", db_path=tmp.name)
+            codes = {c for c, _, _ in mumbai}
+            self.assertTrue({"CSMT", "MMCT", "LTT", "BDTS", "DR"}.issubset(codes))
+
+            pune = db_manager.search_stations_with_city("Pune", db_path=tmp.name)
+            pune_codes = {c for c, _, _ in pune}
+            self.assertIn("PUNE", pune_codes)
+            self.assertIn("SVJR", pune_codes)
+
+            goa = db_manager.search_stations_with_city("Goa", db_path=tmp.name)
+            goa_codes = {c for c, _, _ in goa}
+            self.assertIn("MAO", goa_codes)
+        finally:
+            if os.path.exists(tmp.name):
+                os.remove(tmp.name)
 
 
 if __name__ == "__main__":

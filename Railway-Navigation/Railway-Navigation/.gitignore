@@ -1,4 +1,4 @@
-# Secrets (NEVER commit .env to GitHub!)
+# Secrets (NEVER commit .env to GitHub)
 .env
 
 # Python cache & virtual environments
@@ -12,6 +12,6 @@ railway.db
 exports/
 *.csv
 
-# Editor files
+# Editor folders
 .vscode/
 .idea/

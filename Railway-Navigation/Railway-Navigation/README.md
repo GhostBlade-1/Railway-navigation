@@ -1,47 +1,55 @@
-# RailRadar — Railway Schedule & Journey Assistant
+# Railway Schedule & Journey Assistant
 
-A dark-mode Python desktop application for Indian Railways passengers, built with **CustomTkinter**, **SQLite**, and the **RailRadar Live API**.
+A dark-mode Python desktop application for Indian Railways passengers powered by **CustomTkinter**, **SQLite**, and the **RailRadar v1 API**.
 
-## Key Features
-- **Trains Between Stations (Card View):** Modern travel-website style train cards showing Train Number, full Train Name, Train Type, Running Days (`M T W T F S S`), Departure/Arrival times, Station Names, Platform numbers, Duration, Distance, Live Delay badges, City-wide search (`byCity`), Type filters, Sorting, Instant Filter, Station Picker, and Side-by-Side Comparison.
-- **Live Train Status:** Hero live dashboard with Train Name, Current Location, Speed, Delay pill, Next Halt & ETA, Platform, Visual Route Progress bar, Cancellation/Diversion alerts, and full Route Progress table.
-- **Train Schedule & Timetable:** Complete train metadata, running-days pills, full station timetable with instant stop search, SQLite caching, and **CSV Export**.
-- **Live Station Board:** Digital station display board showing upcoming arrivals/departures (2h / 4h / 6h / 8h window), expected times, delays, and platforms.
-- **Search Directory:** Find any train number by name (e.g., `Rajdhani`) or station code by city (e.g., `Pune`) with one-click jump actions.
-- **Saved & History:** SQLite-backed Favourite Trains and Recent Searches.
+## Features Included (Full API Coverage)
+- **Between Stations:** Card view with full train name, number, type, running days (`M T W T F S S`), visual departure-to-arrival timeline, platforms, duration, distance, live delay toggle, city-wide toggle (`byCity`), type filters, sorting, instant search, and side-by-side comparison.
+- **Live Train Status:** Visual vertical track timeline (passed, current, and upcoming stations), speed, segment progress, delay pill, next halt & ETA, platform numbers, cancellation/diversion alerts, and switchable full table view.
+- **Train Schedule & Timetable:** Complete route metadata, running days strip, station-by-station timetable cards & table view, instant stop filter, and **CSV Export**.
+- **Coach Layout & Delay Report:** Visual horizontal train rake diagram (`LOCO | SLR | GS | B1 | A1 | ...`), station-specific platform coach alignment with reversal info, and historical punctuality/delay report.
+- **Station Board:** Digital railway departure board (`Live 2h/4h/6h/8h`) plus switchable **Full Station Timetable** (cached 7 days).
+- **Disruptions:** Live cancelled, rescheduled, diverted, and partially cancelled trains across Indian Railways with instant filters.
+- **Journey Planner:** Multi-stop & connecting route planner (`POST /v1/journeys/plan`) with direct and transfer itineraries.
+- **PNR Status:** 10-digit PNR enquiry with train profile, chart status, and passenger berth allocation cards.
+- **Offline Directory & Smart Caching (Saves Paid API Requests):**
+  - Sync all Indian Railways trains & stations once (2 API calls total, cached 30 days) for **0-cost offline search** and automatic station-name resolution.
+  - Tiered SQLite caching (7 days for schedules/coaches, 12 hours for static routes/reports, 3-minute cooldown for live endpoints) plus a live **Cache Saved** counter and persistent **API Quota** tracker.
 
-## Project Architecture (4-Member Division)
+## Project Structure (4-Member Division)
 ```text
 Railway-Navigation/
-├── main.py                      # App entry point
-├── config.py                    # Central paths & environment settings
-├── requirements.txt             # Python dependencies
-├── .env.example                 # API key template
-├── .gitignore                   # Keeps .env & local DB out of Git
+├── main.py                  # Entry point
+├── config.py                # Paths, .env loader, cache TTLs & built-in major stations
+├── requirements.txt         # Dependencies
+├── .env.example             # API key template
+├── .gitignore               # Protects .env and ignores local DB/cache
 ├── api/
-│   └── railradar_client.py      # Member 1: RailRadar REST client & quota tracking
+│   └── railradar_client.py  # Member 1: RailRadar v1 GET/POST client & quota headers
 ├── database/
-│   └── db_manager.py            # Member 1: SQLite storage (favourites, history, cache)
+│   └── db_manager.py        # Member 1: SQLite favourites, history, tiered cache & offline directory
 ├── services/
-│   ├── train_service.py         # Member 2: Between stations, schedules, compare, lookup, CSV
-│   └── live_service.py          # Member 3: Live train tracking & station boards
+│   ├── train_service.py     # Member 2: Between stations, schedules, coaches, delay, planner, directory
+│   └── live_service.py      # Member 3: Live status, station board, disruptions & PNR
 ├── utils/
-│   ├── validators.py            # Input validation
-│   └── formatters.py            # RailRadar v1 JSON parsers (nested & flat schemas)
+│   ├── validators.py        # Input validation
+│   └── formatters.py        # RailRadar v1 parsers (nested/flat schemas, ISO times, bitmaps)
 ├── ui/
-│   ├── theme.py                 # Dark-only palette & Treeview styling
-│   ├── components.py            # TrainCard, MetricTile, RunningDaysBar, DataTable, Popups
-│   └── main_window.py           # Member 4: Sidebar-driven dark desktop application
+│   ├── theme.py             # Grounded dark charcoal & railway-amber palette
+│   ├── components.py        # Cards, track timeline, coach rake diagram, tables & dialogs
+│   ├── pickers.py           # Calendar, Station Chooser, Train Chooser, Time Picker & PNR Input
+│   ├── panels_trains.py     # Between Stations, Live Status, Schedule, Coaches & Delay panels
+│   ├── panels_extras.py     # Station Board, Disruptions, Journey Planner, PNR, Directory & Saved
+│   └── main_window.py       # Member 4: Sidebar-driven app shell, background worker & quota box
 └── tests/
-    └── test_app.py              # Automated unit tests
+    └── test_app.py          # Automated unit tests
 ```
 
-## Setup & Run (VS Code)
+## Setup & Run (VS Code Terminal)
 1. Install dependencies:
    ```bash
    pip install -r requirements.txt
    ```
-2. Copy your `.env` file into this folder (or copy `.env.example` to `.env` and add your `RAILRADAR_API_KEY`).
+2. Copy your `.env` file into this folder (or copy `.env.example` to `.env` and set `RAILRADAR_API_KEY`).
 3. Run the application:
    ```bash
    python main.py
